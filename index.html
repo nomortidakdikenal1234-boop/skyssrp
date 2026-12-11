@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSRP Tools by SKY</title>
+    <title>SSRP Tools by SkyTech</title>
     <!-- Favicon Icon Tab Chrome / Browser -->
     <link rel="icon" type="image/png" href="https://www.upload.ee/image/19927799/file_0000000050188207996c7f4662b9624d.png">
     <link rel="apple-touch-icon" href="https://www.upload.ee/image/19927799/file_0000000050188207996c7f4662b9624d.png">
@@ -68,8 +68,11 @@
             <button id="reset-btn" class="px-3 sm:px-4 py-2 text-xs sm:text-sm bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition border border-slate-700 flex items-center gap-1.5">
                 <i class="fa-solid fa-rotate-left"></i> Reset All
             </button>
+            <button id="upload-imgur-btn" class="px-3 sm:px-4 py-2 text-xs sm:text-sm bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-lg transition shadow-md flex items-center gap-1.5">
+                <i class="fa-solid fa-cloud-arrow-up"></i> Upload ke Imgur
+            </button>
             <button id="download-btn" class="px-4 sm:px-5 py-2 text-xs sm:text-sm bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg transition shadow-md flex items-center gap-1.5">
-                <i class="fa-solid fa-download"></i> Download Screenshot
+                <i class="fa-solid fa-download"></i> Download SSRP
             </button>
         </div>
     </header>
@@ -242,6 +245,22 @@
                 <div id="canvas-drop-zone" class="w-full flex-1 flex items-center justify-center overflow-hidden bg-slate-950 rounded-lg p-3 border border-slate-800/80 relative touch-none select-none">
                     <canvas id="ssrp-canvas" class="max-w-full max-h-[75vh] object-contain canvas-container rounded cursor-crosshair"></canvas>
                 </div>
+
+                <!-- Imgur BBCode Output Box -->
+                <div id="imgur-result-box" class="hidden w-full mt-4 bg-slate-950 border border-indigo-500/40 rounded-xl p-3.5 space-y-2.5 shadow-inner">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-indigo-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-code"></i> BBCode Image (Imgur Direct Link)
+                        </span>
+                        <a id="imgur-direct-link" href="#" target="_blank" rel="noopener noreferrer" class="text-xs text-slate-400 hover:text-indigo-300 underline">Buka Gambar</a>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="text" id="bbcode-output" readonly class="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-emerald-400 focus:outline-none">
+                        <button id="copy-bbcode-btn" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg transition flex items-center gap-1.5 flex-shrink-0">
+                            <i class="fa-solid fa-copy"></i> Copy BBCode
+                        </button>
+                    </div>
+                </div>
                 
                 <p class="text-xs text-slate-500 mt-3 text-center">
                     <i class="fa-solid fa-info-circle mr-1"></i> Tips: Klik, drop, atau Paste (Ctrl+V) gambar langsung ke canvas, lalu geser posisi teks sesuai keinginan!
@@ -280,8 +299,13 @@
             const linesContainer = document.getElementById('lines-container');
             const clearLinesBtn = document.getElementById('clear-lines-btn');
             const lineCountSpan = document.getElementById('line-count');
+            const uploadImgurBtn = document.getElementById('upload-imgur-btn');
             const downloadBtn = document.getElementById('download-btn');
             const resetBtn = document.getElementById('reset-btn');
+            const imgurResultBox = document.getElementById('imgur-result-box');
+            const bbcodeOutput = document.getElementById('bbcode-output');
+            const copyBbcodeBtn = document.getElementById('copy-bbcode-btn');
+            const imgurDirectLink = document.getElementById('imgur-direct-link');
             const typeBtns = document.querySelectorAll('.type-btn');
 
             // Controls
@@ -435,12 +459,15 @@
                     });
                 }
 
-                // Download & Reset
+                // Download & Imgur Upload & Reset
+                uploadImgurBtn.addEventListener('click', uploadToImgur);
+                copyBbcodeBtn.addEventListener('click', copyBBCode);
                 downloadBtn.addEventListener('click', downloadCanvas);
                 resetBtn.addEventListener('click', () => {
                     dialogueLines = [];
                     renderLinesList();
                     setPositionPreset('bottom-left');
+                    imgurResultBox.classList.add('hidden');
                     draw();
                     showToast('Pengaturan direset ke awal');
                 });
@@ -765,7 +792,7 @@
                 posYInput.value = textPosition.y;
                 posXVal.textContent = textPosition.x;
                 posYVal.textContent = textPosition.y;
-                positionPresetSelect.value = 'custom';
+                if (positionPresetSelect) positionPresetSelect.value = 'custom';
 
                 draw();
             }
@@ -780,6 +807,99 @@
                 link.href = canvas.toDataURL('image/png');
                 link.click();
                 showToast('Gambar berhasil di-download!');
+            }
+
+            // Upload ke UploadImgur / Imgur API dan ekstrak BBCode Image [img]...[/img]
+            async function uploadToImgur() {
+                const originalHtml = uploadImgurBtn.innerHTML;
+                uploadImgurBtn.disabled = true;
+                uploadImgurBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Mengupload ke Imgur...';
+
+                try {
+                    const dataUrl = canvas.toDataURL('image/png');
+                    const base64Data = dataUrl.split(',')[1];
+                    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+                    const fileName = `SSRP_${Date.now()}.png`;
+
+                    let directUrl = '';
+
+                    // 1. Coba unggah via endpoint UploadImgur (https://uploadimgur.com/)
+                    try {
+                        const targetUrl = 'https://uploadimgur.com/upload';
+                        const endpoints = [
+                            targetUrl,
+                            `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`
+                        ];
+
+                        for (const endpoint of endpoints) {
+                            const fd = new FormData();
+                            fd.append('image', blob, fileName);
+                            fd.append('file', blob, fileName);
+
+                            const res = await fetch(endpoint, { method: 'POST', body: fd });
+                            if (res.ok) {
+                                const text = await res.text();
+                                const match = text.match(/https?:\/\/i\.imgur\.com\/[a-zA-Z0-9]+\.(?:png|jpg|jpeg)/i);
+                                if (match && match[0]) {
+                                    directUrl = match[0];
+                                    break;
+                                }
+                            }
+                        }
+                    } catch (e) {
+                        // Lanjut ke fallback Imgur API
+                    }
+
+                    // 2. Fallback langsung ke Imgur Anonymous Upload API untuk memastikan link i.imgur.com selalu berhasil didapat
+                    if (!directUrl) {
+                        const clientIds = ['546c25a59c58ad7', '3e7a4deb7ac67da', 'c9a6efb3d7932fd'];
+                        for (const clientId of clientIds) {
+                            try {
+                                const fd = new FormData();
+                                fd.append('image', base64Data);
+                                fd.append('type', 'base64');
+
+                                const res = await fetch('https://api.imgur.com/3/image', {
+                                    method: 'POST',
+                                    headers: {
+                                        Authorization: `Client-ID ${clientId}`
+                                    },
+                                    body: fd
+                                });
+
+                                const json = await res.json();
+                                if (json && json.success && json.data && json.data.link) {
+                                    directUrl = json.data.link;
+                                    break;
+                                }
+                            } catch (e) {
+                                // Coba Client-ID berikutnya
+                            }
+                        }
+                    }
+
+                    if (directUrl) {
+                        const bbcode = `[img]${directUrl}[/img]`;
+                        bbcodeOutput.value = bbcode;
+                        imgurDirectLink.href = directUrl;
+                        imgurResultBox.classList.remove('hidden');
+                        showToast('Berhasil diupload ke Imgur! BBCode Image siap disalin.');
+                    } else {
+                        throw new Error('Gagal mendapatkan respon dari Imgur.');
+                    }
+                } catch (err) {
+                    showToast('Gagal mengupload ke Imgur. Pastikan koneksi internet aktif atau coba beberapa saat lagi.');
+                } finally {
+                    uploadImgurBtn.disabled = false;
+                    uploadImgurBtn.innerHTML = originalHtml;
+                }
+            }
+
+            function copyBBCode() {
+                bbcodeOutput.select();
+                bbcodeOutput.setSelectionRange(0, 99999);
+                document.execCommand('copy');
+                showToast('BBCode Image berhasil disalin ke clipboard!');
             }
 
             function showToast(msg) {
